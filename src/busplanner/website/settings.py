@@ -24,8 +24,33 @@ DEFAULT_SETTINGS = {
     "starting_soc_percent": 90,
     "battery_capacity_kwh": 300,
     "safety_margin_percent": 10,
+    "bus column names": {
+        "bus": "bus",
+        "line": "line",
+        "start time": "start time",
+        "end time": "end time",
+        "start location": "start location",
+        "end location": "end location",
+        "activity": "activity",
+        "energy consumption": "energy consumption",
+        "location": "location",
+        },
+    "allowed location values": [
+        "depot",
+        "charging station",
+        "bus stop",
+        "other"
+    ],
+    "time format": "%H:%M",
+    "accepted activity values": [
+        "driving",
+        "charging",
+        "waiting",
+        "other"],
+    "energy consumption while idle (in Kwh)": 0.83,
+    "charging rate in kwh per min": 1.0,
+    "default consumption range in kwh per m": [0.0007,0.0025],
 }
-
 
 def initialize_settings():
     """Set bus defaults once, then keep them in Streamlit session state."""
@@ -84,7 +109,7 @@ def show_settings_dialog():
         format="%d%%",
         key="setting_safety_margin",
     )
-
+    
     col1, col2 = st.columns(2)
 
     with col1:
@@ -96,6 +121,9 @@ def show_settings_dialog():
             st.session_state["setting_starting_soc"] = DEFAULT_SETTINGS["starting_soc_percent"]
             st.session_state["setting_battery_capacity"] = DEFAULT_SETTINGS["battery_capacity_kwh"]
             st.session_state["setting_safety_margin"] = DEFAULT_SETTINGS["safety_margin_percent"]
+            st.session_state["setting_energy_consumption_idle"] = DEFAULT_SETTINGS["energy consumption while idle (in Kwh)"]
+            st.session_state["setting_charging_rate"] = DEFAULT_SETTINGS["charging rate in kwh per min"]
+            st.session_state["setting_default_consumption_range"] = DEFAULT_SETTINGS["default consumption range in kwh per m"]
             apply_bus_settings()
             st.rerun()
 
@@ -105,6 +133,9 @@ def show_settings_dialog():
             st.session_state["battery_capacity_kwh"] = int(battery_capacity)
             st.session_state["safety_margin_percent"] = safety_margin
             st.session_state["starting_energy"] = starting_soc
+            st.session_state["setting_energy_consumption_idle"] = st.session_state["setting_energy_consumption_idle"]
+            st.session_state["setting_charging_rate"] = st.session_state["setting_charging_rate"]
+            st.session_state["setting_default_consumption_range"] = st.session_state["setting_default_consumption_range"]
             apply_bus_settings()
             st.success("Bus settings saved.")
 
