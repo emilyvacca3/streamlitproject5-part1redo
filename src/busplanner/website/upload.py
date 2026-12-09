@@ -76,7 +76,8 @@ def upload_display():
         "Percentage of battery to start the buses",
         0,
         100,
-        25
+        int(st.session_state.get("starting_soc_percent", 90)),
+        key="starting_energy",
     )
     st.write(f"Input the starting energy for the buses: {starting_energy}%")
 
