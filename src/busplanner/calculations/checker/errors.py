@@ -6,47 +6,7 @@ from busplanner.calculations.defaults import CHARGER, ACTIVITIES, REQ_COL, norma
 from busplanner.calculations.power import energy_levels, safety_margin
 from busplanner.calculations.imports import find_bustrip
 
-def overlaps(bus_plan: pd.DataFrame, drop: bool=False) -> pd.DataFrame | bool:
-    '''Checks for overlapping idle times for buses at the same location in the bus plan.
-
-    [bus_plan] A finished bus schedule containing idle times with their start/end time/location and line.
-    [drop] If true, the index of the resulting dataframe is reset. Default False
-
-    [returns] A tuple. The first dataframe is waiting for the same line 
-        at the same time as the corrosponding entry in the second DataFrame.
-    '''
-    # filter buses by ones that are actually idle, 
-    #   then group by line, keeping only relevant columns.
-    
-    filtered = bus_plan.copy().loc[
-        (bus_plan['activity'] == 'idle') & 
-        (bus_plan['start location'].str not in CHARGER)
-        ]
-    filtered = filtered[['start time', 'end time', 'line', 'start location', 'end location']]
-
-    left = filtered.reset_index(names="Duplicate")
-    right = filtered.reset_index(names="With")
-
-    pairs = left.merge(right, on="line", suffixes=(" 1", " 2"))
-
-    overlaps = pairs[
-        (pairs["Duplicate"] < pairs["With"])
-        & (pairs["start time 1"] <= pairs["end time 2"])
-        & (pairs["start time 2"] <= pairs["end time 1"])
-        & (pairs['start location 1'] != pairs['start location 2'])
-    ]
-
-    if len(overlaps) == 0:
-        return True
-    else:
-        overlaps['line__'] = overlaps['line']
-        duplicate = overlaps[['start time 1', 'end time 1', 'line__', 'start location 1']]
-        with_ = overlaps[['start time 2', 'end time 2', 'line__', 'start location 2']]
-        duplicate.rename(columns = lambda x : str(x)[:-2])
-        with_.rename(columns = lambda x : str(x)[:-2])
-        return find_bustrip(duplicate, bus_plan, drop=drop), find_bustrip(with_, bus_plan, drop=drop)
-
-def gaps(bus_plan: pd.DataFrame):
+def gaps(bus_plan: pd.DataFrame) -> pd.DataFrame | bool:
     '''
     Checks for gaps in the bus plan where a bus has a gap/overlap between its end time and the next start time.
 
@@ -83,34 +43,14 @@ def bus_teleport(bus_plan: pd.DataFrame) -> pd.DataFrame | bool:
         A list of dictionaries containing information about mismatches in start and end locations for each bus, including the bus identifier, previous end location, and current start location.
         also includes the start and end times to find the specific trip that has the issue.
     '''
-
-    location_mismatches = []  # oh wow same thing as last time 
-
-    for bus in bus_plan['bus'].unique():  # for every unique bus number
-        sorted_plan = bus_plan[bus_plan['bus'] == bus].sort_values(by='start time')
-        # sort by start time, technically not needed for this as with the previous one
-        # just want to keep it generic 
-        # general idea is that we take a bus then look at only the scedule for THAT bus
-
-        for i in range(1, len(sorted_plan)):
-            prev_row = sorted_plan.iloc[i - 1]
-            curr_row = sorted_plan.iloc[i]
-            # same idea as previous functions, I already mentioned this is a critical finding
-
-            if prev_row['end location'] != curr_row['start location']:
-                location_mismatches.append({
-                    'bus': bus,
-                    'end location': prev_row['end location'],
-                    'start location': curr_row['start location'],
-                    'start time': curr_row['start time'],
-                    'end time': curr_row['end time'],
-                    # I think time is relevant for the client to check for issues
-                })
-    # verified with mismatch on rows 37 and 38 of the bus plan, so this function works as intended probably :p
-    # also 18 mismatches to maybe relevant to the idling for 1 minute case 
-    if len(location_mismatches) == 0:
-        return True
-    return location_mismatches
+    bus_plan = bus_plan.copy().sort_values(by='bus')
+    bus_plan['end location'] = bus_plan.groupby('bus')['end location'].shift(1)
+    bus_plan['end location'] = bus_plan['end location'].fillna(
+        bus_plan['start location'].iloc[0])
+    bus_plan['mismatch'] = False
+    bus_plan['mismatch'] = bus_plan['mismatch'].where(bus_plan['start time'] != bus_plan['end time'], False)
+    bus_plan = bus_plan[bus_plan['gap'] != 0]
+    return True if len(bus_plan) == 0 else bus_plan
 
 def service_line(bus_plan: pd.DataFrame) -> pd.DataFrame | bool:
     '''
