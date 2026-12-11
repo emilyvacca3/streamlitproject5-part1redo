@@ -21,8 +21,11 @@ def energy_levels(bus_plan: pd.DataFrame,
 def powerpertrip(distance_series: pd.Series, how='avr'):
     """Calculates how much power it takes to go from one location to another
     """
-    d = distance_series.copy()
-
+    if kwh.ABSOLUTE_CON:
+        d = distance_series.copy()
+    else:
+        d = 1000
+    
     match how:
         case 'avr':
             avr = 0.5 * min(kwh.CON_PER_M) + 0.5 * max(kwh.CON_PER_M)
