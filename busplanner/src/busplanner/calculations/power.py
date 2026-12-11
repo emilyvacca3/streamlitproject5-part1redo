@@ -3,18 +3,17 @@
 import pandas as pd
 from busplanner.calculations import defaults as kwh
 
-def safety_margin(capacity: int=kwh.MAX_SOC, soh: float=kwh.SOH, safety_margin: float=kwh.SAFETY_MARGIN):
-    return capacity*max(soh)*safety_margin
+def safety_margin() -> float:
+    return kwh.MAX_SOC*max(kwh.SOH)*kwh.SAFETY_MARGIN
 
-def max_charge(capacity: int, soh: float):
-    return capacity*min(soh)
+def max_charge() -> float:
+    return kwh.MAX_SOC*min(kwh.SOH)
 
-def energy_levels(bus_plan: pd.DataFrame, 
-                            capacity: int=kwh.MAX_SOC, soh: tuple=kwh.SOH, safety_margin: float=kwh.SAFETY_MARGIN):
+def energy_levels(bus_plan: pd.DataFrame):
     bus_plan = bus_plan.copy()
 
     bus_plan['cum_consumption'] = bus_plan.groupby('bus')['energy consumption'].cumsum()
-    bus_plan['energy_level'] = max_charge(capacity, soh) - bus_plan['cum_consumption']
+    bus_plan['energy_level'] = max_charge() - bus_plan['cum_consumption']
 
     return bus_plan
 
