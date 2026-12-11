@@ -20,8 +20,8 @@ GARAGE = d.CHARGER[0]
 CHARGE_RATE = d.FAST_CHARGE
 IDLE_RATE = d.IDLE                                   # kWh per minute
 KWH_PER_KM = 1000 * sum(d.CON_PER_M) / 2      
-Q = max_charge(d.MAX_SOC, d.SOH)                    
-S_MIN = safety_margin(d.MAX_SOC, d.SOH, d.SAFETY_MARGIN)  
+Q = max_charge()                    
+S_MIN = safety_margin()  
 TARGET = d.SLOW_THRESHOLD * Q                       
 
 ###           ###
@@ -77,7 +77,6 @@ def find_next_trip(remaining,dh, loc, t, charge):
     - status: a string indicating the reason why no trip can be assigned ("ok", "low battery", or "no_trips")
 
     '''
-
     # remaining = trips that have not been assigned to a bus yet
     # dh = deadhead lookup table
     # loc = current location of the bus
