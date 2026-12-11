@@ -30,26 +30,37 @@ def correct_consumption(bus_plan: pd.DataFrame, distance_matrix: pd.DataFrame):
     bus_plan = pd.merge(bus_plan, distance_matrix, how='left', 
                         on=['start location', 'end location', 'line'])
 
-    bus_plan['duration'] = bus_plan['end time'] - bus_plan['start time']
+    bus_plan['duration'] = bus_plan['end time'] - bus_plan['start time'] #TODO Check nessesity.
 
     #Idle
-    bus_plan['min battery'] = bus_plan['min battery'].where(
-        (bus_plan['activity'] != 'idle'), bus_plan['duration'] * kwh.IDLE)
-    bus_plan['max battery'] = bus_plan['max battery'].where(
-        (bus_plan['activity'] != 'idle'), bus_plan['duration'] * kwh.IDLE)
-
+    if kwh.ABSOLUTE_CON:
+        bus_plan['min battery'] = bus_plan['min battery'].where(
+            (bus_plan['activity'] != 'idle'), bus_plan['duration'] * kwh.IDLE)
+        bus_plan['max battery'] = bus_plan['max battery'].where(
+            (bus_plan['activity'] != 'idle'), bus_plan['duration'] * kwh.IDLE)
     #Charging
-    bus_plan['min battery'] = bus_plan['min battery'].where(
-        (bus_plan['activity'] != 'charging'), bus_plan['duration'] * -kwh.SLOW_CHARGE)
-    bus_plan['max battery'] = bus_plan['max battery'].where(
-        (bus_plan['activity'] != 'charging'), bus_plan['duration'] * -kwh.FAST_CHARGE)
+        bus_plan['min battery'] = bus_plan['min battery'].where(
+            (bus_plan['activity'] != 'charging'), bus_plan['duration'] * -kwh.SLOW_CHARGE)
+        bus_plan['max battery'] = bus_plan['max battery'].where(
+            (bus_plan['activity'] != 'charging'), bus_plan['duration'] * -kwh.FAST_CHARGE)
 
+    else:
+        bus_plan['min battery'] = bus_plan['min battery'].where(
+            (bus_plan['activity'] != 'idle'), kwh.IDLE)
+        bus_plan['max battery'] = bus_plan['max battery'].where(
+            (bus_plan['activity'] != 'idle'), kwh.IDLE)
+    #Charging
+        bus_plan['min battery'] = bus_plan['min battery'].where(
+            (bus_plan['activity'] != 'charging'), -kwh.SLOW_CHARGE)
+        bus_plan['max battery'] = bus_plan['max battery'].where(
+            (bus_plan['activity'] != 'charging'), -kwh.FAST_CHARGE)
+        
     incorrect_power = bus_plan.loc[
         (bus_plan['energy consumption'].abs() < bus_plan['min battery'].abs()) |
         (bus_plan['energy consumption'].abs() > bus_plan['max battery'].abs()) |
         ((bus_plan['activity'] == 'charging') & (bus_plan['energy consumption'] > 0))
     ]
-
+    
     if len(incorrect_power) == 0:
         return True
 
@@ -67,7 +78,6 @@ def warning_correct_consumption(errorlines: pd.DataFrame):
     for _, error in errorlines.iterrows():
         ers.append(f'''The bus activity starting at {cmh(error['start time'])} has an incorrect consumption of {error['energy consumption']}. \n
                    Allowed range is between {error['min battery']} and {error['max battery']} and has been corrected to the average of the two.''')
-
     return ers
 
 print('checker: warnings OK')
