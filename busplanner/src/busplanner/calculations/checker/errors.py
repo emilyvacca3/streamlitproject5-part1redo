@@ -2,7 +2,7 @@
 """
 import pandas as pd
 import numpy as np
-from busplanner.calculations.defaults import CHARGER, ACTIVITIES, REQ_COL, normalize_location_name
+from busplanner.calculations.defaults import CHARGER, ACTIVITIES, REQ_COL, ABSOLUTE_CON
 from busplanner.calculations.power import energy_levels, safety_margin
 from busplanner.calculations.imports import find_bustrip
 
@@ -71,13 +71,9 @@ def service_line(bus_plan: pd.DataFrame) -> pd.DataFrame | bool:
     return True if len(missing_line) == 0 else missing_line
 
 # check if there are any activities that are empty
-def activity_none_empty(bus_plan: pd.DataFrame) -> set | bool:
-    empty_mask = bus_plan['activity'].isnull()
-    return True if empty_mask.isin([False]).all() else empty_mask
-
-def validate_file_type(filename: str) -> bool:
-    return True if filename.endswith(('.xlsx', '.xls', '.csv')) else False
-        #TypeError(f"'{filename}' is not an excel/csv file. Please insert an excel or csv file.")
+def activity_none_empty(bus_plan: pd.DataFrame) -> pd.DataFrame | bool:
+    empty_mask = bus_plan['activity'].isna()
+    return True if not empty_mask.any() else bus_plan[empty_mask]
 
 def validate_energy(bus_plan) -> pd.DataFrame | bool:
     """Checks if any buses run below the safety margin.
@@ -95,12 +91,10 @@ def validate_energy(bus_plan) -> pd.DataFrame | bool:
     return pd.concat(battery_level_errors, axis=1).transpose() #, axis=1
 
 def validate_locations(bus_plan: pd.DataFrame, distance_matrix: pd.DataFrame) -> set | bool:
-    known_locations = {normalize_location_name(loc) for loc in distance_matrix['start']}
-    schedule_locations = {
-        normalize_location_name(loc)
-        for loc in set(bus_plan['start location']) | set(bus_plan['end location'])
-    }
-    unknown_locations = schedule_locations - known_locations
+    unknown_locations = set(
+        set(bus_plan['start location'].unique()) 
+        | set(bus_plan['end location'].unique())
+                            ) - set(distance_matrix['start'])
     return True if len(unknown_locations) == 0 else unknown_locations
 
 def validate_columns(bus_plan: pd.DataFrame) -> set | bool:
@@ -109,11 +103,10 @@ def validate_columns(bus_plan: pd.DataFrame) -> set | bool:
 
 def validate_activities(bus_plan: pd.DataFrame) -> set | bool:
     unknown_activities = set(bus_plan['activity'].unique()) - ACTIVITIES
-
     return True if unknown_activities == 0 else unknown_activities
 
 def validate_line_numbers(bus_plan: pd.DataFrame, distance_matrix: pd.DataFrame) -> set | bool:
-    unknown_lines = (set(bus_plan['line'].dropna(inplace=False))) - set(distance_matrix['line'])
+    unknown_lines = (set(bus_plan['line'].dropna(inplace=False))) - set(distance_matrix['line'].dropna(inplace=False))
     return True if len(unknown_lines) == 0 else unknown_lines
 
 def all_service_ran(bus_plan: pd.DataFrame, merged: pd.DataFrame) -> pd.DataFrame | bool:
@@ -135,14 +128,7 @@ def all_service_ran(bus_plan: pd.DataFrame, merged: pd.DataFrame) -> pd.DataFram
 
     return True if len(missing) == 0 else missing
 
-def has_issue(result):
-    if result is True:
-        return False
-    if result is False:
-        return True
-    return len(result) > 0
-
-def start_garage(bus_plan: pd.DataFrame) -> list[dict] | bool:
+def start_garage(bus_plan: pd.DataFrame) -> pd.DataFrame | bool:
     '''
     Checks if the first and last location of the whole schedule for each bus is the garage
 
@@ -156,44 +142,11 @@ def start_garage(bus_plan: pd.DataFrame) -> list[dict] | bool:
     garage_issues : list[dict]
         Each item with a bus that has a starting or ending location not in an available garage.
     '''
-    bus_plan = bus_plan.copy()
-    garage_issues = []
+    bus_plan = bus_plan.copy().sort_values(by=['start time'])
+    bad_start = bus_plan.drop_duplicates(['bus'], keep='first').loc[bus_plan['start location'] not in CHARGER]
+    bad_end = bus_plan.drop_duplicates(['bus'], keep='last').loc[bus_plan['end location'] not in CHARGER]
+    bad_plan = pd.concat([bad_start, bad_end])
 
-    normalized_charger = {normalize_location_name(loc) for loc in CHARGER}
-
-    for bus in bus_plan['bus'].unique():
-        sorted_plan = bus_plan[bus_plan['bus'] == bus].sort_values(by='start time')
-        if sorted_plan.empty:
-            continue
-
-        first_row = sorted_plan.iloc[0]
-        last_row = sorted_plan.iloc[-1]
-
-        first_start = normalize_location_name(first_row['start location'])
-        first_end = normalize_location_name(first_row['end location'])
-        last_start = normalize_location_name(last_row['start location'])
-        last_end = normalize_location_name(last_row['end location'])
-
-        if first_start not in normalized_charger:
-            garage_issues.append({
-                'bus': bus,
-                'start location': first_row['start location'],
-                'end location': first_row['end location'],
-                'start time': first_row['start time'],
-                'issue': 'start'
-            })
-
-        if last_end not in normalized_charger:
-            garage_issues.append({
-                'bus': bus,
-                'start location': last_row['start location'],
-                'end location': last_row['end location'],
-                'start time': last_row['start time'],
-                'issue': 'end'
-            })
-
-    if len(garage_issues) == 0:
-        return True
-    return garage_issues
+    return True if bad_plan.empty else bad_plan
 
 print('checker: errors.py OK')
