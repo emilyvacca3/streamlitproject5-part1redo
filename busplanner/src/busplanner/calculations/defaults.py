@@ -8,7 +8,7 @@ import pandas as pd
 """
 # SOH is the estimated state of health of the buses deployed. 
 #   If the SOH is None, there is no estimation, every bus has a predetermined/precalculated SOH 
-SOH: tuple[float, float] | None = (0.85, 0.95)
+SOH: tuple[float, float] = (0.85, 0.95)
 
 # Safety Margin is the minimum SOC that a bus must keep before charging.
 SAFETY_MARGIN: float = 0.1 #10%
