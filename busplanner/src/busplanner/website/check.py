@@ -1,3 +1,5 @@
+import traceback
+
 import streamlit as st
 import pandas as pd
 
@@ -86,6 +88,62 @@ def get_bus_schedule_warnings(df: pd.DataFrame):
 
     return warnings
 
+def issue_messages(result):
+    """Convert checker output into readable strings for the status panel."""
+    if result is True or result is None:
+        return []
+
+    if isinstance(result, (list, tuple, set)):
+        messages = []
+        for item in result:
+            messages.extend(issue_messages(item))
+        return messages
+
+    if isinstance(result, pd.Series):
+        return [str(result)]
+
+    if isinstance(result, pd.DataFrame):
+        return [str(row) for _, row in result.iterrows()]
+
+    return [str(result)]
+
+
+def render_status_box(warnings, errors, critical_errors):
+    """Render collapsible validation findings in a bordered status box."""
+    with st.container(border=True):
+        st.markdown("### Status overview")
+
+        with st.expander(f"Warnings ({len(warnings)})", expanded=False):
+            if warnings:
+                for message in warnings:
+                    st.markdown(f"- {message}")
+            else:
+                st.caption("No warnings")
+
+        with st.expander(f"Errors ({len(errors)})", expanded=False):
+            if errors:
+                for message in errors:
+                    st.markdown(f"- {message}")
+            else:
+                st.caption("No errors")
+
+        with st.expander(f"Critical errors ({len(critical_errors)})", expanded=False):
+            if critical_errors:
+                for message in critical_errors:
+                    st.markdown(f"- {message}")
+            else:
+                st.caption("No critical errors")
+
+def critical_exception_message(action, error):
+    """Format unexpected Python failures for the Critical errors section."""
+    return f"{action}: {type(error).__name__}: {error}"
+
+
+def critical_exception_trace(action, error):
+    """Return a terminal-style traceback without printing it outside the status box."""
+    details = "".join(traceback.format_exception(type(error), error, error.__traceback__))
+    return f"{action}:\n```text\n{details.strip()}\n```"
+
 def check_data_display():
     # This is the main Streamlit page function for the validation step.
     # It uses st.session_state to remember uploaded files across reruns, because Streamlit reruns
@@ -111,115 +169,118 @@ def check_data_display():
         # This stores the uploaded file and the parsed DataFrame in session_state so they persist
         # across reruns within the same browser session.
         st.session_state["bus_schedule_file"] = uploaded_bus_schedule
-        st.session_state["bus_schedule"] = load_data(uploaded_bus_schedule)
-        st.success("Bus schedule uploaded and stored globally.")
+        st.session_state["status_warnings"] = []
+        st.session_state["status_errors"] = []
+        st.session_state["status_critical_errors"] = []
+
+        try:
+            st.session_state["bus_schedule"] = load_data(uploaded_bus_schedule)
+            st.success("Bus schedule uploaded and stored globally.")
+        except Exception as error:
+            st.session_state.pop("bus_schedule", None)
+            st.session_state["status_critical_errors"] = [
+                critical_exception_trace("The program could not read the uploaded schedule", error)
+            ]
 
     if "bus_schedule" not in st.session_state:
         # The user has not uploaded a file yet, so stop this function early.
         st.info("Please upload a bus schedule first.")
+        critical_errors = st.session_state.get("status_critical_errors", [])
+        if critical_errors:
+            render_status_box([], [], critical_errors)
         return
 
     df = st.session_state["bus_schedule"]
     st.session_state["current_check_df"] = df
 
-    # Display a preview of the DataFrame as a table using pandas + Streamlit.
+    warning_messages = []
+    error_messages = []
+    critical_error_messages = []
+
+    # Messages returned by verify_bus come from errors.py and errorenums.py.
+    try:
+        busplan_issues = checker.verify_bus(df)
+        if busplan_issues is not True:
+            issues = True
+            for message in issue_messages(busplan_issues):
+                if "does not start or end in a garage" in message:
+                    warning_messages.append(message)
+                else:
+                    error_messages.append(message)
+    except Exception as error:
+        issues = True
+        critical_error_messages.append(
+            critical_exception_trace("Unexpected bus-plan validation failure", error)
+        )
+
+    # verify_critical and battery validation are critical schedule failures.
+    try:
+        schedule_issues = checker.verify_critical(
+            df,
+            st.session_state["distance_matrix"],
+            st.session_state["merged_schedule"]
+        )
+        if schedule_issues is not True:
+            issues = True
+            critical_error_messages.extend(issue_messages(schedule_issues))
+    except Exception as error:
+        issues = True
+        critical_error_messages.append(
+            critical_exception_trace("Unexpected critical validation failure", error)
+        )
+
+    # correct_consumption and warning_correct_consumption are fixable warnings.
+    try:
+        consumption_issues = correct_consumption(df, st.session_state["distance_matrix"])
+        if consumption_issues is not True:
+            warning_messages.extend(issue_messages(consumption_issues[0]))
+            df = consumption_issues[1]
+    except Exception as error:
+        issues = True
+        critical_error_messages.append(
+            critical_exception_trace("Unexpected consumption correction failure", error)
+        )
+
+    try:
+        charge_issues = checker.val_energy(df)
+        if charge_issues is not True:
+            issues = True
+            critical_error_messages.extend(issue_messages(charge_issues))
+    except Exception as error:
+        issues = True
+        critical_error_messages.append(
+            critical_exception_trace("Unexpected battery validation failure", error)
+        )
+
+    st.session_state["status_warnings"] = warning_messages
+    st.session_state["status_errors"] = error_messages
+    st.session_state["status_critical_errors"] = critical_error_messages
+
+    # Display the uploaded schedule preview across the full page.
     st.write("Uploaded bus schedule preview")
     st.dataframe(df.head(20), use_container_width=True)
 
-    # This is the strict validation pass: it returns a list of serious issues.
-    busplan_issues = checker.verify_bus(df) # TODO add the checks from calculations/checker/main.py to this function so that it returns a list of issues if any
-    if busplan_issues is not True:
-        issues = True
-        # st.error gives red text and is intended for blocking validation issues.
-        st.error(
-            "The schedule contains isolated issues:"
-        )
-
-        for issue in busplan_issues:
-            st.write(f"- {issue}")
-
-    # This is the strict validation pass: it returns a list of serious issues.
-    schedule_issues = checker.verify_critical(df, st.session_state["distance_matrix"], st.session_state["merged_schedule"]) # TODO
-    if schedule_issues is not True:
-        issues = True
-        # st.error gives red text and is intended for blocking validation issues.
-        st.error(
-            "The schedule contains conflicts with the timetable and/or distance matrix:"
-        )
-
-        for issue in schedule_issues:
-            st.write(f"- {issue}")
-
-    consumption_issues = correct_consumption(df, st.session_state["distance_matrix"]) # TODO
-    if consumption_issues is not True:
-        issues = True
-        # st.error gives red text and is intended for blocking validation issues.
-        st.warning(
-            "The schedule contains incorrect power consumptions and have been adjusted:"
-        )
-
-        df = consumption_issues[1]
-
-        for issue in consumption_issues[0]:
-            st.write(f"- {issue}")
-
-    charge_issues = checker.val_energy(df) # TODO
-    if charge_issues is not True:
-        issues = True
-        # st.error gives red text and is intended for blocking validation issues.
-        st.error(
-            "The schedule contains buses that fall below the allowed safety margin:"
-        )
-
-        for issue in charge_issues:
-            st.write(f"- {issue}")
-
-    # This is the warning-only pass. These are not blockers, only quality notices.
-    if "bus_schedule" in st.session_state:
-        warnings = get_bus_schedule_warnings(st.session_state["bus_schedule"])
-        if warnings:
-            # st.warning creates a yellow warning box, which is appropriate for non-blocking issues.
-            st.warning("Warnings found in the uploaded bus schedule:")
-            for warning in warnings:
-                st.write(f"- {warning}")
-
-    # No issues means the uploaded file passed the hard validation gate. The success
-    # message and metrics only appear when the list of errors is empty.
     if issues is not True:
-        # A successful validation result is displayed in green.
-        st.success(
-            "The uploaded schedule passed validation."
-        )
+        st.success("The uploaded schedule passed validation.")
 
         col1, col2, col3, col4 = st.columns(4)
 
         with col1:
-            st.metric(
-                "Rows",
-                len(df)
-            )
+            st.metric("Rows", len(df))
 
         with col2:
-            st.metric(
-                "Buses",
-                df["bus"].nunique()
-            )
+            st.metric("Buses", df["bus"].nunique())
 
         with col3:
-            st.metric(
-                "Start locations",
-                df["start location"].nunique()
-            )
+            st.metric("Start locations", df["start location"].nunique())
 
         with col4:
-            st.metric(
-                "End locations",
-                df["end location"].nunique()
-            )
+            st.metric("End locations", df["end location"].nunique())
 
-        st.dataframe(
-            df.head(20),
-            use_container_width=True
-        )
+        st.dataframe(df.head(20), use_container_width=True)
+
+    # Keep the status box at the bottom and collapsed until opened.
+    st.markdown("<div style='margin-top: 2rem'></div>", unsafe_allow_html=True)
+    render_status_box(warning_messages, error_messages, critical_error_messages)
 
 

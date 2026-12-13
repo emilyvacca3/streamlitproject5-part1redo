@@ -15,6 +15,7 @@ from busplanner.website.optimize import optimize_display
 from busplanner.website.results import results_display
 from busplanner.website.comparison import comparison_display
 from busplanner.website.settings import settings_button
+from busplanner.website.userappendix import show_user_appendix
 
 st.set_page_config(
     page_title="Bus Schedule Optimizer",
@@ -23,6 +24,7 @@ st.set_page_config(
 )
 
 settings_button()
+show_user_appendix()
 
 st.title("Bus Schedule Optimizer")
 
