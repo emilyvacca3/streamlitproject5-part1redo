@@ -1,12 +1,16 @@
-import traceback
-
 import streamlit as st
 import pandas as pd
 
 from busplanner.calculations.checker import main as checker
 from busplanner.calculations.checker.imports import import_bus_plan
 from busplanner.calculations.checker.warning import correct_consumption
-from busplanner.calculations.defaults import REQ_COL
+
+
+# The settings page stores the required schedule columns in session_state.
+# This helper keeps the check page in sync with settings.py defaults and overrides.
+def get_required_bus_columns():
+    """Return required bus columns configured by the settings page."""
+    return list(st.session_state.get("required bus columns", []))
 
 
 def load_data(uploaded_file):
@@ -62,7 +66,7 @@ def get_bus_schedule_warnings(df: pd.DataFrame):
     if df is None or df.empty:
         return ["The uploaded bus schedule is empty."]
 
-    missing_columns = sorted(set(REQ_COL) - set(df.columns))
+    missing_columns = sorted(set(get_required_bus_columns()) - set(df.columns))
     if missing_columns:
         warnings.append(
             "Missing expected columns in the bus schedule: " + ", ".join(missing_columns)
@@ -80,7 +84,7 @@ def get_bus_schedule_warnings(df: pd.DataFrame):
         if df["energy consumption"].isna().any():
             warnings.append("Some rows in the bus schedule have missing energy consumption values.")
 
-    duplicate_columns = [col for col in REQ_COL if col in df.columns]
+    duplicate_columns = [col for col in get_required_bus_columns() if col in df.columns]
     if duplicate_columns:
         duplicate_rows = df.duplicated(subset=duplicate_columns)
         if duplicate_rows.any():
@@ -120,29 +124,24 @@ def render_status_box(warnings, errors, critical_errors):
             else:
                 st.caption("No warnings")
 
-        with st.expander(f"Errors ({len(errors)})", expanded=False):
+        with st.expander(f"Critical Errors ({len(errors)})", expanded=False):
             if errors:
                 for message in errors:
                     st.markdown(f"- {message}")
             else:
-                st.caption("No errors")
+                st.caption("No critical errors")
 
-        with st.expander(f"Critical errors ({len(critical_errors)})", expanded=False):
+        with st.expander(f"Errors ({len(critical_errors)})", expanded=False):
             if critical_errors:
                 for message in critical_errors:
                     st.markdown(f"- {message}")
             else:
-                st.caption("No critical errors")
+                st.caption("No errors")
 
 def critical_exception_message(action, error):
     """Format unexpected Python failures for the Critical errors section."""
     return f"{action}: {type(error).__name__}: {error}"
 
-
-def critical_exception_trace(action, error):
-    """Return a terminal-style traceback without printing it outside the status box."""
-    details = "".join(traceback.format_exception(type(error), error, error.__traceback__))
-    return f"{action}:\n```text\n{details.strip()}\n```"
 
 def check_data_display():
     # This is the main Streamlit page function for the validation step.
@@ -179,7 +178,7 @@ def check_data_display():
         except Exception as error:
             st.session_state.pop("bus_schedule", None)
             st.session_state["status_critical_errors"] = [
-                critical_exception_trace("The program could not read the uploaded schedule", error)
+                critical_exception_message("The program could not read the uploaded schedule", error)
             ]
 
     if "bus_schedule" not in st.session_state:
@@ -210,7 +209,7 @@ def check_data_display():
     except Exception as error:
         issues = True
         critical_error_messages.append(
-            critical_exception_trace("Unexpected bus-plan validation failure", error)
+            critical_exception_message("Unexpected bus-plan validation failure", error)
         )
 
     # verify_critical and battery validation are critical schedule failures.
@@ -226,7 +225,7 @@ def check_data_display():
     except Exception as error:
         issues = True
         critical_error_messages.append(
-            critical_exception_trace("Unexpected critical validation failure", error)
+            critical_exception_message("Unexpected critical validation failure", error)
         )
 
     # correct_consumption and warning_correct_consumption are fixable warnings.
@@ -238,7 +237,7 @@ def check_data_display():
     except Exception as error:
         issues = True
         critical_error_messages.append(
-            critical_exception_trace("Unexpected consumption correction failure", error)
+            critical_exception_message("Unexpected consumption correction failure", error)
         )
 
     try:
@@ -249,7 +248,7 @@ def check_data_display():
     except Exception as error:
         issues = True
         critical_error_messages.append(
-            critical_exception_trace("Unexpected battery validation failure", error)
+            critical_exception_message("Unexpected battery validation failure", error)
         )
 
     st.session_state["status_warnings"] = warning_messages
